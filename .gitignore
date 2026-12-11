@@ -1,0 +1,10 @@
+__pycache__/
+.DS_Store
+*.app/
+*.sbpak
+*.dat
+*.bak
+*.ini
+*.log
+*.zip
+.venv/
