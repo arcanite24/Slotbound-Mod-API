@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import ctypes
 import datetime
-import fcntl
 import hashlib
 import os
 import plistlib
@@ -15,6 +14,9 @@ import sys
 import tempfile
 import zipfile
 from pathlib import Path
+
+if os.name != "nt":
+    import fcntl
 
 try:
     from macpack import bind_package, image_digest, unpack
@@ -45,7 +47,7 @@ class Compiler:
     """Compile the adapter with the exact LuaJIT shipped in the local game."""
 
     def __init__(self, app):
-        library = app / "Contents/Frameworks/Lua.framework/Lua"
+        library = app / ("lua51.dll" if os.name == "nt" else "Contents/Frameworks/Lua.framework/Lua")
         self.lua = ctypes.CDLL(str(library))
         pointer, integer, string, size = ctypes.c_void_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_size_t
         signatures = {
@@ -184,7 +186,7 @@ def modded_files(app, files):
 
 def fingerprint():
     version = hashlib.sha256()
-    for path in sorted([ROOT / "build.py", ROOT / "macpack.py", *ROOT.glob("runtime/*.lua")]):
+    for path in sorted([*ROOT.glob("*.py"), *ROOT.glob("runtime/*.lua")]):
         version.update(path.name.encode())
         version.update(path.read_bytes())
     return version.hexdigest()[:12]
@@ -292,9 +294,13 @@ def launch(app, build_directory, mute, game_args):
 
 
 def steam_launch_options(mute):
-    script = str(ROOT / "Launch.command").replace("\\", "\\\\").replace('"', '\\"')
+    if getattr(sys, "frozen", False):
+        script = Path(sys.executable)
+        command = f'"{script}"'
+    else:
+        command = f'/bin/zsh "{ROOT / "Launch.command"}"'
     silent = " --mute" if mute else ""
-    return f'/bin/zsh "{script}"{silent} --steam %command%'
+    return f'{command}{silent} --steam %command%'
 
 
 def steam_source(arguments):
@@ -314,8 +320,8 @@ def steam_source(arguments):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--steam-app", type=Path, default=STEAM_APP)
-    parser.add_argument("--build-dir", type=Path, default=SUPPORT / "Slotbound Mod API")
+    parser.add_argument("--steam-app", type=Path)
+    parser.add_argument("--build-dir", type=Path)
     parser.add_argument("--build-only", action="store_true")
     parser.add_argument("--mute", action="store_true", help="Use OpenAL Soft’s silent output driver")
     parser.add_argument("--steam-options", action="store_true", help="Print the Steam launch option")
@@ -326,8 +332,11 @@ def main():
         print(steam_launch_options(args.mute))
         return
     try:
-        directory = args.build_dir.expanduser().resolve()
-        source = steam_source(args.steam) if args.steam is not None else args.steam_app.expanduser().resolve()
+        if os.name == "nt":
+            from windows import run
+            return run(args, modded_files, fingerprint(), backup_profile)
+        directory = (args.build_dir or SUPPORT / "Slotbound Mod API").expanduser().resolve()
+        source = steam_source(args.steam) if args.steam is not None else (args.steam_app or STEAM_APP).expanduser().resolve()
         app = build(source, directory)
         print(app, flush=True)
         if not args.build_only:
@@ -337,4 +346,11 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (Exception, SystemExit) as error:
+        if getattr(sys, "frozen", False) and str(error) != "0":
+            print(error, file=sys.stderr)
+            if sys.stdin and sys.stdin.isatty():
+                input("Press Enter to close.")
+        raise

@@ -1,5 +1,5 @@
 local fs = love.filesystem
-local api = { version = 1, release = "1.0.0" }
+local api = { version = 1, release = "1.1.0" }
 local mods, order, issues, addons = {}, {}, {}, {}
 local events = { ready = {}, update = {}, draw = {}, settingChanged = {}, beforeUpdate = {},
     phaseChanged = {}, waveStarted = {}, waveEnded = {}, spinStarted = {}, spinEnded = {},
@@ -54,6 +54,15 @@ local function save(mod, values)
     if not ok then return nil, message end
     local root = fs.getSaveDirectory() .. "/"
     ok, message = os.rename(root .. temporary, root .. path)
+    if not ok and love.system and love.system.getOS() == "Windows" and fs.getInfo(path, "file") then
+        local backup = path .. ".previous"
+        fs.remove(backup)
+        ok, message = os.rename(root .. path, root .. backup)
+        if ok then
+            ok, message = os.rename(root .. temporary, root .. path)
+            if ok then fs.remove(backup) else os.rename(root .. backup, root .. path) end
+        end
+    end
     if not ok then fs.remove(temporary) end
     return ok, message
 end
@@ -141,7 +150,8 @@ local function register(descriptor)
         assert(validate(key, spec.default, schema), "Invalid default for " .. key)
         values[key] = spec.default
     end
-    local stored = fs.read(folder .. "/" .. id .. ".ini")
+    local path = folder .. "/" .. id .. ".ini"
+    local stored = fs.read(path) or fs.read(path .. ".previous")
     if stored then
         for line in stored:gmatch("[^\r\n]+") do
             local key, digits = line:match("^([a-z][a-z0-9_]*)=(%-?%d+)$")

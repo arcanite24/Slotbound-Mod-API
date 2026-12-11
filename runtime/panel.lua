@@ -1,4 +1,5 @@
-local runtime = ...
+local runtime, position = ...
+local held, previousVisibility, lastX, lastY
 local api, graphics = SlotboundModAPI, love.graphics
 local pages, fonts = {}, {}
 local open, page, selected, offset = false, 1, 1, 0
@@ -56,6 +57,16 @@ end
 
 local function toggle()
     open = not open
+    if love.mouse then
+        if open then
+            previousVisibility = love.mouse.isVisible()
+            held = love.mouse.isDown(1)
+            lastX, lastY = position()
+            love.mouse.setVisible(true)
+        else
+            love.mouse.setVisible(previousVisibility)
+        end
+    end
     if open then buildPages(); switch(page) end
 end
 
@@ -100,9 +111,14 @@ local function keypressed(key, _, repeated)
     return true
 end
 
-local function mousepressed(screenX, screenY, button)
+local function mousepressed(screenX, screenY, button, touch)
     if not open then return false end
     if button ~= 1 then return true end
+    if position and not touch then
+        if held then return true end
+        held = true
+        screenX, screenY = position()
+    end
     local left, top, scale = geometry()
     local x, y = (screenX - left) / scale, (screenY - top) / scale
     if x < 0 or x >= width or y < 0 or y >= height then return true end
@@ -120,11 +136,41 @@ local function mousepressed(screenX, screenY, button)
         if row then
             if selected ~= index then selectRow(index) end
             if not row.spec then activate()
+            elseif x < 508 or (x >= 555 and x < 686) then activate()
             elseif x >= 508 and x < 555 then activate(-1)
             elseif x >= 686 then activate(1) end
         end
     end
     return true
+end
+
+local function moved()
+    if not open or not position then return open end
+    local screenX, screenY = position()
+    if screenX == lastX and screenY == lastY then return true end
+    lastX, lastY = screenX, screenY
+    local left, top, scale = geometry()
+    local x, y = (screenX - left) / scale, (screenY - top) / scale
+    local index = offset + math.floor((y - 128) / 43) + 1
+    if x >= 20 and x < 740 and index > offset and index <= offset + visible
+        and index ~= selected and pages[page].rows[index] then selectRow(index) end
+    return true
+end
+
+local function poll()
+    if not open or not position then return end
+    moved()
+    if love.mouse.isDown(1) then
+        if not held then mousepressed(lastX, lastY, 1) end
+    else
+        held = false
+    end
+end
+
+local function release(_, _, button)
+    local consumed = held
+    if button == 1 then held = false end
+    return open or consumed
 end
 
 local function box(x, y, w, h, color)
@@ -149,6 +195,7 @@ end
 
 local function draw()
     if not open then return end
+    if love.mouse and not love.mouse.isVisible() then love.mouse.setVisible(true) end
     local left, top, scale, screenW, screenH = geometry()
     graphics.push("all")
     graphics.origin()
@@ -210,6 +257,7 @@ end
 local buttons = { dpup = "up", dpdown = "down", dpleft = "left", dpright = "right", a = "return",
     b = "escape", leftshoulder = "pageup", rightshoulder = "pagedown" }
 return { draw = draw, keypressed = keypressed, mousepressed = mousepressed,
+    moved = moved, poll = poll, release = release,
     wheelmoved = function(_, delta)
         if open and delta ~= 0 then selectRow(selected + (delta > 0 and -1 or 1)) end
         return open

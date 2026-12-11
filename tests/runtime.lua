@@ -39,6 +39,13 @@ local function start()
     love.load()
     return SlotboundModAPI
 end
+local cursorX, cursorY, down, visible = 0, 0, false, false
+love.mouse = {
+    getPosition = function() return cursorX, cursorY end,
+    isVisible = function() return visible end,
+    setVisible = function(value) visible = value end,
+    isDown = function() return down end,
+}
 files["mod-settings/core-speed.ini"] = "battle=5\nslot=3\n"
 files["mods/a.lua"] = [[return {id='observer',api=1,requires={'provider'},setup=function(mod)
     mod.subscribe('provider','pulse',function(value) pulse=value end)
@@ -81,13 +88,23 @@ love.draw()
 assert(rendered['20×'] and rendered['10×'])
 love.update(.1)
 assert(api.state().seconds == .1)
-love.mousepressed(430,110,1)
-love.keypressed('return')
+assert(visible)
+cursorX, cursorY, down = 430, 110, true
+love.mousepressed(0,0,1)
+love.mousereleased(0,0,1)
+cursorX, cursorY = 130, 165
+love.update(.1)
+love.mousepressed(0,0,1)
+love.update(.1)
 love.keypressed('return',nil,true)
 assert(coins == 50)
-love.keypressed('return')
+love.mousereleased(0,0,1)
+love.mousepressed(0,0,1)
+down = false
+love.mousereleased(0,0,1)
 assert(coins == 150 and displayCoins == 150)
 love.gamepadpressed({},'b')
+assert(not visible)
 for _, name in ipairs({'essence','free','rerolls','hearts','regen','supply'}) do assert(api.invoke('cheats',name)) end
 assert(jungsu == 12 and freeSpinCredits == 5 and coreFreeRerollsRemaining == 3 and battlefield.baseHP == 8)
 machine.spin.active, freeSpinCredits = false, 0

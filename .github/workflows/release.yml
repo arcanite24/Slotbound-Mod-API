@@ -18,9 +18,39 @@ jobs:
       - run: /usr/bin/python3 -m unittest discover -s tests
       - run: luajit tests/runtime.lua
       - run: for file in runtime/*.lua examples/*.lua; do luajit -b "$file" /dev/null; done
+  package:
+    needs: check
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            platform: Windows
+          - os: macos-15
+            platform: macOS
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install cryptography pyinstaller
+      - run: python -m unittest discover -s tests
+      - run: python -m PyInstaller --onefile --name SlotboundMods --add-data "runtime:runtime" --add-data "*.py:." build.py
+      - name: Check and archive native launcher
+        shell: bash
+        run: |
+          dist/SlotboundMods --steam-options
+          python package_release.py ${{ matrix.platform }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.platform }}
+          path: Slotbound-Mod-API-*.zip
+          if-no-files-found: error
   publish:
     if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
-    needs: check
+    needs: package
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -28,12 +58,12 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - name: Package launcher and runtime
-        run: |
-          git archive --format=zip --prefix=Slotbound-Mod-API/ -o Slotbound-Mod-API-macOS.zip HEAD Launch.command README.md API.md PACKER-LICENSE.txt build.py macpack.py runtime examples logo.png
-          sha256sum Slotbound-Mod-API-macOS.zip > SHA256SUMS.txt
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - run: sha256sum Slotbound-Mod-API-*.zip > SHA256SUMS.txt
       - name: Publish verified tag
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" Slotbound-Mod-API-macOS.zip SHA256SUMS.txt --verify-tag --title "Slotbound Mod API $GITHUB_REF_NAME" --notes 'For macOS Steam build 27012123 (1.0.4). Extract the ZIP, run Launch.command and press F7. See README.md for Steam integration and API.md for add-ons.'
+          gh release create "$GITHUB_REF_NAME" Slotbound-Mod-API-*.zip SHA256SUMS.txt --verify-tag --title "Slotbound Mod API $GITHUB_REF_NAME" --notes 'Windows x64 and Apple Silicon macOS, Steam build 27012123. Extract the ZIP for your platform and double-click SlotboundMods with Steam open. Press F7 for the mouse-enabled panel. Python is bundled.'
